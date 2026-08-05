@@ -1,48 +1,57 @@
 import os
-import requests
+import logging
 from telegram import Update
-from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext
+import yt_dlp
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("হ্যালো! যেকোনো সোশ্যাল মিডিয়া ভিডিওর লিংক পাঠান, আমি ওয়াটারমার্ক ছাড়া ডাউনলোড লিংক এনে দিচ্ছি।")
+TOKEN = os.environ.get("BOT_TOKEN")
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+def start(update: Update, context: CallbackContext):
+    update.message.reply_text("হ্যালো! যেকোনো সোশ্যাল মিডিয়া ভিডিওর লিংক পাঠান, আমি সরাসরি ভিডিও ডাউনলোড করে দিচ্ছি।")
+
+def download_video(update: Update, context: CallbackContext):
     url = update.message.text.strip()
-    
     if not url.startswith("http"):
-        await update.message.reply_text("দয়া করে একটি সঠিক ভিডিও লিংক পাঠান।")
         return
 
-    msg = await update.message.reply_text("ভিডিও প্রসেস করা হচ্ছে, কিছুক্ষণ অপেক্ষা করুন...")
+    msg = update.message.reply_text("⏳ ভিডিও প্রসেস করা হচ্ছে, কিছুক্ষণ অপেক্ষা করুন...")
+
+    ydl_opts = {
+        'format': 'best',
+        'outtmpl': 'video.%(ext)s',
+        'max_filesize': 50 * 1024 * 1024,  # ৫০ MB সীমা
+        'quiet': True,
+    }
 
     try:
-        response = requests.post(
-            "https://api.cobalt.tools/api/json",
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json"
-            },
-            json={"url": url},
-            timeout=30
-        )
-        
-        data = response.json()
-        
-        if "url" in data:
-            download_url = data["url"]
-            await msg.edit_text(f"আপনার ভিডিও তৈরি!\n\n[এখানে চাপ দিয়ে ডাউনলোড করুন]({download_url})", parse_mode="Markdown")
-        else:
-            await msg.edit_text("দুঃখিত, ভিডিওটি প্রসেস করা সম্ভব হয়নি। লিংকটি আবার চেক করুন।")
-            
-    except Exception as e:
-        await msg.edit_text("কোথাও কোনো সমস্যা হয়েছে! কিছুক্ষণ পর আবার চেষ্টা করুন।")
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
 
-if __name__ == "__main__":
-    app = Application.builder().token(BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    
-    print("Bot is running...")
-    app.run_polling()
+        msg.edit_text("⬆️ ভিডিও আপলোড হচ্ছে...")
+        with open(filename, 'rb') as video:
+            update.message.reply_video(video=video, caption="এখানে আপনার ভিডিও! 🎉")
+        
+        msg.delete()
+        if os.path.exists(filename):
+            os.remove(filename)
+
+    except Exception as e:
+        msg.edit_text("❌ দুঃখিত, ভিডিওটি প্রসেস করা সম্ভব হয়নি। লিংকটি আবার চেক করুন অথবা ভিডিওটি খুব বড় বা প্রাইভেট হতে পারে।")
+        if 'filename' in locals() and os.path.exists(filename):
+            os.remove(filename)
+
+def main():
+    updater = Updater(TOKEN, use_context=True)
+    dp = updater.dispatcher
+
+    dp.add_handler(CommandHandler("start", start))
+    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, download_video))
+
+    updater.start_polling()
+    updater.idle()
+
+if __name__ == '__main__':
+    main()
