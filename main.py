@@ -1,49 +1,65 @@
 import os
-import logging
+import threading
+from flask import Flask
 from telegram import Update
 from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext
 import yt_dlp
 
-logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+# Flask Web Server setup for Render Keep-Alive
+app = Flask(__name__)
 
+@app.route('/')
+def home():
+    return "Bot is alive and running!"
+
+def run_web_server():
+    port = int(os.environ.get('PORT', 10000))
+    app.run(host='0.0.0.0', port=port)
+
+# Telegram Bot Token
 TOKEN = os.environ.get("BOT_TOKEN")
 
 def start(update: Update, context: CallbackContext):
-    update.message.reply_text("হ্যালো! যেকোনো সোশ্যাল মিডিয়া ভিডিওর লিংক পাঠান, আমি সরাসরি ভিডিও ডাউনলোড করে দিচ্ছি।")
+    update.message.reply_text("👋 Hello! Send me any video link (YouTube, FB, Insta, TikTok) and I'll download it for you.")
 
 def download_video(update: Update, context: CallbackContext):
     url = update.message.text.strip()
-    if not url.startswith("http"):
+    
+    if not url.startswith(("http://", "https://")):
         return
 
-    msg = update.message.reply_text("⏳ ভিডিও প্রসেস করা হচ্ছে, কিছুক্ষণ অপেক্ষা করুন...")
-
+    msg = update.message.reply_text("⏳ Processing video... Please wait!")
+    
     ydl_opts = {
         'format': 'best',
-        'outtmpl': 'video.%(ext)s',
-        'max_filesize': 50 * 1024 * 1024,  # ৫০ MB সীমা
-        'quiet': True,
+        'outtmpl': 'downloaded_video.%(ext)s',
+        'max_filesize': 50 * 1024 * 1024, # 50MB Telegram limit
+        'quiet': True
     }
-
+    
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             filename = ydl.prepare_filename(info)
-
-        msg.edit_text("⬆️ ভিডিও আপলোড হচ্ছে...")
-        with open(filename, 'rb') as video:
-            update.message.reply_video(video=video, caption="এখানে আপনার ভিডিও! 🎉")
-        
-        msg.delete()
-        if os.path.exists(filename):
-            os.remove(filename)
-
+            
+            with open(filename, 'rb') as video_file:
+                update.message.reply_video(video=video_file, caption="✅ Downloaded successfully!")
+            
+            if os.path.exists(filename):
+                os.remove(filename)
+                
     except Exception as e:
-        msg.edit_text("❌ দুঃখিত, ভিডিওটি প্রসেস করা সম্ভব হয়নি। লিংকটি আবার চেক করুন অথবা ভিডিওটি খুব বড় বা প্রাইভেট হতে পারে।")
-        if 'filename' in locals() and os.path.exists(filename):
-            os.remove(filename)
+        msg.edit_text(f"❌ Failed to download video. Reason: {str(e)[:100]}")
 
 def main():
+    if not TOKEN:
+        print("Error: BOT_TOKEN not found!")
+        return
+
+    # Start Flask server in a separate thread
+    threading.Thread(target=run_web_server, daemon=True).start()
+
+    # Start Telegram Bot
     updater = Updater(TOKEN, use_context=True)
     dp = updater.dispatcher
 
