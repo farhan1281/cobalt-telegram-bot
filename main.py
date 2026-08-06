@@ -1,4 +1,5 @@
 import os
+import requests
 import threading
 from flask import Flask
 from telegram import Update
@@ -10,7 +11,7 @@ app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "Bot is alive and working!"
+    return "Bot is active!"
 
 def run_web_server():
     port = int(os.environ.get('PORT', 10000))
@@ -19,7 +20,7 @@ def run_web_server():
 TOKEN = os.environ.get("BOT_TOKEN")
 
 def start(update: Update, context: CallbackContext):
-    update.message.reply_text("👋 Welcome to OmniDownloader Bot!\n\nSend me any video link (YouTube, Facebook, TikTok, Instagram, Pinterest) to download!")
+    update.message.reply_text("👋 স্বাগতম! যেকোনো সোশ্যাল মিডিয়া (YouTube, Facebook, TikTok, Instagram, Pinterest) ভিডিও লিংক পাঠান!")
 
 def download_video(update: Update, context: CallbackContext):
     url = update.message.text.strip()
@@ -28,27 +29,35 @@ def download_video(update: Update, context: CallbackContext):
         return
 
     msg = update.message.reply_text("⏳ Processing video... Please wait!")
-    
-    # Unique output filename for each message
     output_filename = f"video_{update.message.message_id}.mp4"
 
+    # --- Step 1: If YouTube link, try Public API to bypass IP/Bot Block ---
+    if "youtube.com" in url or "youtu.be" in url:
+        try:
+            api_url = "https://api.cobalt.tools/api/json"
+            headers = {"Accept": "application/json", "Content-Type": "application/json"}
+            payload = {"url": url, "vQuality": "720"}
+            
+            res = requests.post(api_url, json=payload, headers=headers, timeout=12)
+            data = res.json()
+
+            if data.get("status") in ["stream", "redirect"]:
+                update.message.reply_video(video=data.get("url"), caption="✅ Downloaded successfully!")
+                msg.delete()
+                return
+        except Exception:
+            pass # Fallback to yt-dlp if API fails
+
+    # --- Step 2: For Pinterest, Facebook, TikTok, Insta & YT Fallback ---
     ydl_opts = {
-        'format': 'best[ext=mp4]/best',
+        'format': 'best', # Fixes Pinterest "Requested format is not available"
         'outtmpl': output_filename,
-        'max_filesize': 50 * 1024 * 1024,  # 50MB Telegram Limit
+        'max_filesize': 50 * 1024 * 1024,
         'quiet': True,
         'no_warnings': True,
-        # Browser Headers to avoid bot detection
         'http_headers': {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9',
-        },
-        # YouTube Bot Detection Bypass (Using Android/TV client)
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['android', 'ios', 'mweb'],
-            }
-        },
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        }
     }
 
     try:
@@ -61,14 +70,14 @@ def download_video(update: Update, context: CallbackContext):
             msg.delete()
             os.remove(output_filename)
         else:
-            msg.edit_text("❌ Video process failed. File too large or unavailable.")
+            msg.edit_text("❌ ভিডিও প্রসেস করতে ব্যর্থ হয়েছে। ফাইল ৫০MB-এর বড় হতে পারে।")
 
     except Exception as e:
-        err_msg = str(e)
-        if "File size" in err_msg or "max_filesize" in err_msg:
-            msg.edit_text("❌ ভিডিওটি ৫০MB-এর চেয়ে বড়। টেলিগ্রাম বটের লিমিটের কারণে পাঠানো সম্ভব হচ্ছে না।")
+        err_str = str(e)
+        if "Sign in to confirm" in err_str:
+            msg.edit_text("❌ ইউটিউব এই সার্ভারের IP ব্লক করেছে। কিছুক্ষণ পর অন্য ভিডিও ট্রাই করুন।")
         else:
-            msg.edit_text("❌ Download Failed. Check if the link is public.")
+            msg.edit_text("❌ ডাউনলোডে সমস্যা হয়েছে। লিংকটি পাবলিক কি না যাচাই করুন।")
         
         if os.path.exists(output_filename):
             os.remove(output_filename)
