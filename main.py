@@ -1,26 +1,25 @@
 import os
-import requests
 import threading
 from flask import Flask
 from telegram import Update
 from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext
+import yt_dlp
 
-# Flask Server for Render Keep-Alive
+# Keep-Alive Flask Server
 app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "Bot is active!"
+    return "Bot is alive and working!"
 
 def run_web_server():
     port = int(os.environ.get('PORT', 10000))
     app.run(host='0.0.0.0', port=port)
 
-# Telegram Bot Token
 TOKEN = os.environ.get("BOT_TOKEN")
 
 def start(update: Update, context: CallbackContext):
-    update.message.reply_text("👋 স্বাগতম! যেকোনো সোশ্যাল মিডিয়া (YouTube, Facebook, Insta, TikTok) ভিডিওর লিংক পাঠান, আমি নামিয়ে দিচ্ছি!")
+    update.message.reply_text("👋 Welcome to OmniDownloader Bot!\n\nSend me any video link (YouTube, Facebook, TikTok, Instagram) to download!")
 
 def download_video(update: Update, context: CallbackContext):
     url = update.message.text.strip()
@@ -30,36 +29,39 @@ def download_video(update: Update, context: CallbackContext):
 
     msg = update.message.reply_text("⏳ Processing video... Please wait!")
     
-    # Using Cobalt API to bypass Bot/Cookie protections
-    api_url = "https://api.cobalt.tools/api/json"
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "url": url,
-        "videoQuality": "720"
+    # Custom filename to prevent conflicts
+    output_filename = f"video_{update.message.message_id}.mp4"
+
+    ydl_opts = {
+        'format': 'best[ext=mp4]/best',
+        'outtmpl': output_filename,
+        'max_filesize': 50 * 1024 * 1024, # 50MB Telegram Limit
+        'quiet': True,
+        'no_warnings': True,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
     }
 
     try:
-        response = requests.post(api_url, json=payload, headers=headers)
-        data = response.json()
-
-        if data.get("status") in ["stream", "redirect"]:
-            video_link = data.get("url")
-            update.message.reply_video(video=video_link, caption="✅ Downloaded successfully!")
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+            
+        if os.path.exists(output_filename):
+            with open(output_filename, 'rb') as video_file:
+                update.message.reply_video(video=video_file, caption="✅ Downloaded successfully!")
             msg.delete()
-        elif data.get("status") == "picker":
-            # If multiple qualities/photos available, send the first video
-            picker_items = data.get("picker", [])
-            video_link = picker_items[0].get("url")
-            update.message.reply_video(video=video_link, caption="✅ Downloaded successfully!")
-            msg.delete()
+            os.remove(output_filename)
         else:
-            msg.edit_text("❌ ভিডিও ডাউনলোডে সমস্যা হয়েছে। অনুগ্রহ করে লিংকটি সঠিক কি না পরীক্ষা করুন।")
+            msg.edit_text("❌ Video process failed. File too large or unavailable.")
 
     except Exception as e:
-        msg.edit_text(f"❌ Error occurred: {str(e)[:100]}")
+        err_msg = str(e)
+        if "File size" in err_msg or "max_filesize" in err_msg:
+            msg.edit_text("❌ ভিডিওটি ৫০MB-এর চেয়ে বড়। টেলিগ্রাম বটের লিমিটের কারণে পাঠানো সম্ভব হচ্ছে না।")
+        else:
+            msg.edit_text(f"❌ Download Failed. Check if the link is public.")
+        
+        if os.path.exists(output_filename):
+            os.remove(output_filename)
 
 def main():
     if not TOKEN:
