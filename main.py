@@ -19,7 +19,7 @@ def run_web_server():
 TOKEN = os.environ.get("BOT_TOKEN")
 
 def start(update: Update, context: CallbackContext):
-    update.message.reply_text("👋 Welcome to OmniDownloader Bot!\n\nSend me any video link (YouTube, Facebook, TikTok, Instagram) to download!")
+    update.message.reply_text("👋 Welcome to OmniDownloader Bot!\n\nSend me any video link (YouTube, Facebook, TikTok, Instagram, Pinterest) to download!")
 
 def download_video(update: Update, context: CallbackContext):
     url = update.message.text.strip()
@@ -29,16 +29,26 @@ def download_video(update: Update, context: CallbackContext):
 
     msg = update.message.reply_text("⏳ Processing video... Please wait!")
     
-    # Custom filename to prevent conflicts
+    # Unique output filename for each message
     output_filename = f"video_{update.message.message_id}.mp4"
 
     ydl_opts = {
         'format': 'best[ext=mp4]/best',
         'outtmpl': output_filename,
-        'max_filesize': 50 * 1024 * 1024, # 50MB Telegram Limit
+        'max_filesize': 50 * 1024 * 1024,  # 50MB Telegram Limit
         'quiet': True,
         'no_warnings': True,
-        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+        # Browser Headers to avoid bot detection
+        'http_headers': {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+        },
+        # YouTube Bot Detection Bypass (Using Android/TV client)
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['android', 'ios', 'mweb'],
+            }
+        },
     }
 
     try:
@@ -58,7 +68,7 @@ def download_video(update: Update, context: CallbackContext):
         if "File size" in err_msg or "max_filesize" in err_msg:
             msg.edit_text("❌ ভিডিওটি ৫০MB-এর চেয়ে বড়। টেলিগ্রাম বটের লিমিটের কারণে পাঠানো সম্ভব হচ্ছে না।")
         else:
-            msg.edit_text(f"❌ Download Failed. Check if the link is public.")
+            msg.edit_text("❌ Download Failed. Check if the link is public.")
         
         if os.path.exists(output_filename):
             os.remove(output_filename)
