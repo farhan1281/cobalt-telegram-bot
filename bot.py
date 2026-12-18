@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from typing import List
@@ -248,6 +249,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 def main() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable is required.")
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
 
     builder = ApplicationBuilder().token(BOT_TOKEN)
     if LOCAL_BOT_API_URL:
