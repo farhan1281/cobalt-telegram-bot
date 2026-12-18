@@ -1,7 +1,8 @@
 import asyncio
 import os
+import threading
 import uuid
-from typing import List
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     ApplicationBuilder,
@@ -27,6 +28,7 @@ DB_PATH = os.getenv("DB_PATH", "/tmp/bot_data.db")
 TEMP_DIR = os.getenv("TEMP_DIR", "/tmp/bot_work")
 LOCAL_BOT_API_URL = os.getenv("LOCAL_BOT_API_URL", "").strip()
 MAX_TELEGRAM_MB = float(os.getenv("MAX_TELEGRAM_MB", "50" if not LOCAL_BOT_API_URL else "2000"))
+PORT = int(os.getenv("PORT", "10000"))
 
 storage = Storage(db_path=DB_PATH)
 downloader = Downloader(temp_dir=TEMP_DIR)
@@ -35,6 +37,22 @@ image_tools = ImageTools(temp_dir=TEMP_DIR)
 
 USER_PENDING_URL = {}
 USER_PENDING_PHOTO = {}
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format: str, *args) -> None:
+        return
+
+
+def start_health_server() -> None:
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def is_admin(user_id: int) -> bool:
@@ -249,6 +267,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 def main() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable is required.")
+
+    start_health_server()
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
