@@ -13,6 +13,14 @@ from telegram.ext import (
     filters,
 )
 
+from bot_hooks import (
+    handle_addcoupon_text,
+    handle_admin_text,
+    handle_help_text,
+    handle_plan_text,
+    handle_redeem_text,
+    handle_start_text,
+)
 from downloader import Downloader, extract_url
 from image_tools import ImageTools
 from media_tools import MediaTools
@@ -64,14 +72,54 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     storage.upsert_user(user.id, user.username, user.first_name)
     storage.log_activity(user.id, "start", "bot", "ok")
 
+    hook_text = handle_start_text(user.id, context.args)
     text = (
         "🚀 *Pro Media & Utility Suite*\n\n"
+        f"{hook_text}\n\n"
         "• যেকোনো সোশ্যাল লিংক পাঠান (TikTok, FB, Insta, Pinterest, YT)\n"
         "• ছবি পাঠিয়ে Safe Edit, EXIF Clean, Compress বা Watermark করুন\n"
         "• `/stats` — বটের পরিসংখ্যান\n\n"
-        "⚠️ _Note: Safe-edit/transform টুলগুলো শুধু ফরম্যাট/লেআউট বদলায়; আইনি কপিরাইট ছাড়পত্র নয়।_"
+        "⚠️ _Note: Safe-edit/transform টুলগুলো শুধু ফরম্যাট/লেআউট বদলায়; আইনি কপিরাইট ছাড়পত্র নয়._"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
+
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    storage.upsert_user(user.id, user.username, user.first_name)
+    storage.log_activity(user.id, "help", "bot", "ok")
+    await update.message.reply_text(handle_help_text(), parse_mode="Markdown")
+
+
+async def plan_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    storage.upsert_user(user.id, user.username, user.first_name)
+    storage.log_activity(user.id, "plan", "bot", "ok")
+    await update.message.reply_text(handle_plan_text(user.id), parse_mode="Markdown")
+
+
+async def redeem_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    storage.upsert_user(user.id, user.username, user.first_name)
+    msg = handle_redeem_text(user.id, context.args)
+    storage.log_activity(user.id, "redeem", "bot", "ok")
+    await update.message.reply_text(msg, parse_mode="Markdown")
+
+
+async def admin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    storage.upsert_user(user.id, user.username, user.first_name)
+    msg = handle_admin_text(user.id)
+    storage.log_activity(user.id, "admin", "bot", "ok")
+    await update.message.reply_text(msg, parse_mode="Markdown")
+
+
+async def addcoupon_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    storage.upsert_user(user.id, user.username, user.first_name)
+    msg = handle_addcoupon_text(user.id, context.args)
+    storage.log_activity(user.id, "addcoupon", "bot", "ok")
+    await update.message.reply_text(msg, parse_mode="Markdown")
 
 
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -279,6 +327,11 @@ def main() -> None:
 
     app = builder.build()
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler("plan", plan_cmd))
+    app.add_handler(CommandHandler("redeem", redeem_cmd))
+    app.add_handler(CommandHandler("admin", admin_cmd))
+    app.add_handler(CommandHandler("addcoupon", addcoupon_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("broadcast", broadcast_cmd))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
