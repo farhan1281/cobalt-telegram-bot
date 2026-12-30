@@ -3,11 +3,36 @@ import sqlite3
 import time
 from config import Config
 
+
 def get_conn():
     os.makedirs(os.path.dirname(Config.DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(Config.DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _ensure_users_columns(conn: sqlite3.Connection):
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(users)").fetchall()
+    }
+    if not cols:
+        return
+
+    migrations = [
+        ("tier", "TEXT DEFAULT 'free'"),
+        ("vip_until", "INTEGER DEFAULT 0"),
+        ("banned", "INTEGER DEFAULT 0"),
+        ("lang", "TEXT DEFAULT 'bn'"),
+        ("streak", "INTEGER DEFAULT 0"),
+        ("last_active_day", "TEXT DEFAULT ''"),
+        ("referred_by", "INTEGER"),
+        ("created_at", "INTEGER"),
+    ]
+    for col_name, col_def in migrations:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+
 
 def init_db():
     with get_conn() as conn:
@@ -48,6 +73,8 @@ def init_db():
             uses_left INTEGER DEFAULT 1
         );
         """)
+        _ensure_users_columns(conn)
+
 
 def ensure_user(user_id: int, referred_by: int | None = None):
     now = int(time.time())
@@ -60,6 +87,7 @@ def ensure_user(user_id: int, referred_by: int | None = None):
                 (user_id, ref, now),
             )
 
+
 def is_vip(user_id: int) -> bool:
     with get_conn() as conn:
         row = conn.execute("SELECT tier, vip_until FROM users WHERE user_id = ?", (user_id,)).fetchone()
@@ -70,6 +98,7 @@ def is_vip(user_id: int) -> bool:
         if row["tier"] != "free" and row["vip_until"] <= int(time.time()):
             conn.execute("UPDATE users SET tier = 'free', vip_until = 0 WHERE user_id = ?", (user_id,))
         return False
+
 
 def check_and_consume_quota(user_id: int) -> tuple[bool, int]:
     if is_vip(user_id):
@@ -92,9 +121,11 @@ def check_and_consume_quota(user_id: int) -> tuple[bool, int]:
         )
         return True, Config.MAX_FREE_DAILY_QUOTA - (used + 1)
 
+
 def get_cached_file(url_hash: str):
     with get_conn() as conn:
         return conn.execute("SELECT * FROM cache_files WHERE url_hash = ?", (url_hash,)).fetchone()
+
 
 def save_cached_file(url_hash: str, file_id: str, media_type: str = "video"):
     with get_conn() as conn:
